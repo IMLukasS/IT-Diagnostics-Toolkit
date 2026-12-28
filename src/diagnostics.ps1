@@ -124,29 +124,49 @@ function Get-NetworkInfo{
     }
 }
 
-# Save report in reports folder
-$reportDir = Join-Path (Split-Path $PSScriptRoot -Parent) "reports"
-$timestamp = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
-$reportPath = Join-Path $reportDir "diagnostics_$timestamp.txt"
-$recording = $false
+function Invoke-Report {
+    param([string[]]$Checks)
 
-try{
-    New-Item -ItemType Directory -Path $reportDir -Force -ErrorAction Stop | Out-Null
-    Start-Transcript -Path $reportPath -ErrorAction Stop | Out-Null
-    $recording = $true
-}
-catch{
-    Write-Host "Could not create report: $($_.Exception.Message)" -ForegroundColor Red
-}
+    $reportDir = Join-Path (Split-Path $PSScriptRoot -Parent) "reports"
+    $timestamp = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
+    $reportPath = Join-Path $reportDir "diagnostics_$timestamp.txt"
+    $recording = $false
 
-try{
-    Get-SystemInfo
-    Get-ResourceInfo
-    Get-NetworkInfo
-}
-finally{
-    if($recording){
-        Stop-Transcript | Out-Null
-        Write-Host "`nReport saved to: $reportPath" -ForegroundColor Green
+    try {
+        New-Item -ItemType Directory -Path $reportDir -Force -ErrorAction Stop | Out-Null
+        Start-Transcript -Path $reportPath -ErrorAction Stop | Out-Null
+        $recording = $true
+    }
+    catch {
+        Write-Host "Could not create report: $($_.Exception.Message)" -ForegroundColor Red
+    }
+
+    try {
+        foreach ($check in $Checks) { & $check }
+    }
+    finally {
+        if ($recording) {
+            Stop-Transcript | Out-Null
+            Write-Host "`nReport saved to: $reportPath" -ForegroundColor Green
+        }
     }
 }
+
+do {
+    Write-Host "`n=== IT Diagnostics Toolkit ===" -ForegroundColor Cyan
+    Write-Host "1. System information"
+    Write-Host "2. CPU, RAM and disk"
+    Write-Host "3. Network diagnostics"
+    Write-Host "4. Run all checks"
+    Write-Host "Q. Quit"
+    $choice = Read-Host "Choose an option"
+
+    switch ($choice) {
+        "1" { Invoke-Report "Get-SystemInfo" }
+        "2" { Invoke-Report "Get-ResourceInfo" }
+        "3" { Invoke-Report "Get-NetworkInfo" }
+        "4" { Invoke-Report "Get-SystemInfo", "Get-ResourceInfo", "Get-NetworkInfo" }
+        "q" { Write-Host "Goodbye" }
+        default { Write-Host "Invalid option" -ForegroundColor Yellow }
+    }
+} while ($choice -ne "q")
