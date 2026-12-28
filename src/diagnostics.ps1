@@ -124,6 +124,29 @@ function Get-NetworkInfo{
     }
 }
 
-Get-SystemInfo
-Get-ResourceInfo
-Get-NetworkInfo
+# Save report in reports folder
+$reportDir = Join-Path (Split-Path $PSScriptRoot -Parent) "reports"
+$timestamp = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
+$reportPath = Join-Path $reportDir "diagnostics_$timestamp.txt"
+$recording = $false
+
+try{
+    New-Item -ItemType Directory -Path $reportDir -Force -ErrorAction Stop | Out-Null
+    Start-Transcript -Path $reportPath -ErrorAction Stop | Out-Null
+    $recording = $true
+}
+catch{
+    Write-Host "Could not create report: $($_.Exception.Message)" -ForegroundColor Red
+}
+
+try{
+    Get-SystemInfo
+    Get-ResourceInfo
+    Get-NetworkInfo
+}
+finally{
+    if($recording){
+        Stop-Transcript | Out-Null
+        Write-Host "`nReport saved to: $reportPath" -ForegroundColor Green
+    }
+}
