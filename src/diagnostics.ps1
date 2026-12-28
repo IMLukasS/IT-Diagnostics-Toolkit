@@ -35,7 +35,7 @@ function Get-ResourceInfo{
         #Values are in GB
         $totalRAM = $os.TotalVisibleMemorySize / 1MB
         $freeRAM = $os.FreePhysicalMemory / 1MB
-        Write-Host("RAM: $freeRAM GB free of $totalRAM GB")
+        Write-Host ("RAM: {0:N1} GB free of {1:N1} GB" -f $freeRAM, $totalRAM)
     }
     catch{
         Write-Host "RAM check failed: $($_.Exception.Message)" -ForegroundColor Red
@@ -52,7 +52,7 @@ function Get-ResourceInfo{
             $freePercent = ($disk.FreeSpace / $disk.Size) * 100
             Write-Host ("{0}  {1:N1} GB free of {2:N1} GB ({3:N0}% free)" -f $disk.DeviceID, ($disk.FreeSpace / 1GB), ($disk.Size / 1GB), $freePercent)
 
-            if ($freePercent -lt 15) {
+            if($freePercent -lt 15){
                 Write-Host "WARNING: Low disk space on $($disk.DeviceID)" -ForegroundColor Yellow
             }
         }
@@ -62,5 +62,68 @@ function Get-ResourceInfo{
     }
 }
 
+function Get-NetworkInfo{
+    Write-Host "`n=== Network Configuration ===" -ForegroundColor Cyan
+
+    $gateway = $null
+    try{
+        # Only adapters with a default gateway
+        $configs = Get-NetIPConfiguration -ErrorAction Stop | Where-Object{$_.IPv4DefaultGateway}
+
+        if(-not $configs){
+            Write-Host "WARNING: No adapter with a default gateway found" -ForegroundColor Yellow
+        }
+
+        foreach($config in $configs){
+            $dns = Get-DnsClientServerAddress -InterfaceIndex $config.InterfaceIndex -AddressFamily IPv4 -ErrorAction Stop
+
+            Write-Host "Adapter: $($config.InterfaceAlias)"
+            Write-Host "IP address: $($config.IPv4Address.IPAddress -join ', ')"
+            Write-Host "Gateway: $($config.IPv4DefaultGateway.NextHop -join ', ')"
+            Write-Host "DNS servers: $($dns.ServerAddresses -join ', ')"
+
+            if(-not $gateway){
+                $gateway = @($config.IPv4DefaultGateway.NextHop)[0]
+            }
+        }
+    }
+    catch{
+        Write-Host "Network configuration check failed: $($_.Exception.Message)" -ForegroundColor Red
+    }
+
+    Write-Host "`n=== Connectivity Tests ===" -ForegroundColor Cyan
+
+    $targets = [ordered]@{"Gateway" = $gateway; "Public host" = "1.1.1.1"}
+
+    foreach($name in $targets.Keys){
+        $target = $targets[$name]
+        if(-not $target){
+            Write-Host "$name test skipped: no address" -ForegroundColor Yellow
+            continue
+        }
+
+        try{
+            if(Test-Connection -ComputerName $target -Count 2 -Quiet -ErrorAction Stop){
+                Write-Host "$name ($target): reachable" -ForegroundColor Green
+            }
+            else{
+                Write-Host "$name ($target): no ping reply" -ForegroundColor Yellow
+            }
+        }
+        catch{
+            Write-Host "$name test failed: $($_.Exception.Message)" -ForegroundColor Red
+        }
+    }
+
+    try{
+        Resolve-DnsName -Name "microsoft.com" -ErrorAction Stop | Out-Null
+        Write-Host "DNS resolution: working" -ForegroundColor Green
+    }
+    catch{
+        Write-Host "DNS resolution failed: $($_.Exception.Message)" -ForegroundColor Red
+    }
+}
+
 Get-SystemInfo
 Get-ResourceInfo
+Get-NetworkInfo
