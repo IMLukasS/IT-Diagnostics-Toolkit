@@ -124,6 +124,48 @@ function Get-NetworkInfo{
     }
 }
 
+function Get-ServiceInfo{
+    Write-Host "`n=== Stopped Automatic Services ===" -ForegroundColor Cyan
+
+    try{
+        $services = Get-CimInstance -ClassName Win32_Service -Filter "StartMode='Auto' AND State<>'Running'" -ErrorAction Stop
+
+        if(-not $services){
+            Write-Host "All automatic services are running" -ForegroundColor Green
+        }
+        foreach($service in $services){
+            Write-Host "$($service.Name) - $($service.DisplayName) ($($service.State))" -ForegroundColor Yellow
+        }
+    }
+    catch{
+        Write-Host "Service check failed: $($_.Exception.Message)" -ForegroundColor Red
+    }
+}
+
+function Get-EventInfo{
+    Write-Host "`n=== System Errors (last 24 hours, newest 10) ===" -ForegroundColor Cyan
+
+    try{
+        # Level 1 = Critical, 2 = Error
+        $filter = @{LogName = "System"; Level = 1, 2; StartTime = (Get-Date).AddHours(-24)}
+        $entries = Get-WinEvent -FilterHashtable $filter -MaxEvents 10 -ErrorAction Stop
+
+        foreach($entry in $entries){
+            $firstLine = ("$($entry.Message)" -split "`r?`n")[0]
+            Write-Host "$($entry.TimeCreated)  ID $($entry.Id)  $($entry.ProviderName)"
+            Write-Host "  $firstLine"
+        }
+    }
+    catch{
+        if($_.FullyQualifiedErrorId -like "NoMatchingEventsFound*"){
+            Write-Host "No critical or error events found" -ForegroundColor Green
+        }
+        else{
+            Write-Host "Event log check failed: $($_.Exception.Message)" -ForegroundColor Red
+        }
+    }
+}
+
 function Invoke-Report {
     param([string[]]$Checks)
 
@@ -132,41 +174,45 @@ function Invoke-Report {
     $reportPath = Join-Path $reportDir "diagnostics_$timestamp.txt"
     $recording = $false
 
-    try {
+    try{
         New-Item -ItemType Directory -Path $reportDir -Force -ErrorAction Stop | Out-Null
         Start-Transcript -Path $reportPath -ErrorAction Stop | Out-Null
         $recording = $true
     }
-    catch {
+    catch{
         Write-Host "Could not create report: $($_.Exception.Message)" -ForegroundColor Red
     }
 
-    try {
-        foreach ($check in $Checks) { & $check }
+    try{
+        foreach($check in $Checks) { & $check }
     }
-    finally {
-        if ($recording) {
+    finally{
+        if($recording) {
             Stop-Transcript | Out-Null
             Write-Host "`nReport saved to: $reportPath" -ForegroundColor Green
         }
     }
 }
 
-do {
+do{
     Write-Host "`n=== IT Diagnostics Toolkit ===" -ForegroundColor Cyan
     Write-Host "1. System information"
     Write-Host "2. CPU, RAM and disk"
     Write-Host "3. Network diagnostics"
     Write-Host "4. Run all checks"
+    Write-Host "5. Stopped services"
+    Write-Host "6. Recent system errors"
     Write-Host "Q. Quit"
     $choice = Read-Host "Choose an option"
 
-    switch ($choice) {
+    switch($choice){
         "1" { Invoke-Report "Get-SystemInfo" }
         "2" { Invoke-Report "Get-ResourceInfo" }
         "3" { Invoke-Report "Get-NetworkInfo" }
-        "4" { Invoke-Report "Get-SystemInfo", "Get-ResourceInfo", "Get-NetworkInfo" }
+        "4" { Invoke-Report "Get-SystemInfo", "Get-ResourceInfo", "Get-NetworkInfo", "Get-ServiceInfo", "Get-EventInfo" }
+        "5" { Invoke-Report "Get-ServiceInfo" }
+        "6" { Invoke-Report "Get-EventInfo" }
         "q" { Write-Host "Goodbye" }
-        default { Write-Host "Invalid option" -ForegroundColor Yellow }
+        default{ Write-Host "Invalid option" -ForegroundColor Yellow }
     }
 } while ($choice -ne "q")
